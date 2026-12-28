@@ -53,15 +53,60 @@ umount "$WORK/mtksys" && umount "$WORK/ext" && umount "$WORK/view" || exit 1
 ! mountpoint -q "$WORK/mtksys" && ! mountpoint -q "$WORK/ext" && ! mountpoint -q "$WORK/view" || exit 1
 exit
 ```
+
+## 展开式 APEX（实验分支）
+R2 的 `system/apex` 提供展开目录，红米 vendor 却声明 `ro.apex.updatable=true`。[Android 11 的 init](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/mount_namespace.cpp) 在此配置下跳过展开目录的激活。由于 [product 属性最后加载](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/property_service.cpp)，可以在 product 工作副本中将该值设为 `false`。这项改动保留 AVB 和 SELinux，尚未完成实机验证。
+
+已知 `donor/product.img` 为 Android 11 ext4 shared_blocks。必须使用全新工作副本 `$WORK/product-03.img`，先确认它不存在且不是符号链接，原始镜像保持只读。
+
+```sh
+test ! -e "$WORK/product-03.img" && test ! -L "$WORK/product-03.img" || exit 1
+set -eu
+cp --reflink=never "$WORK/donor/product.img" "$WORK/product-03.img"
+truncate -s $((57400*4096)) "$WORK/product-03.img"
+resize2fs "$WORK/product-03.img" 57400
+e2fsck -f -y -E unshare_blocks "$WORK/product-03.img" || test $? = 1
+```
+
+`e2fsck` 只应返回 0 或 1。重新进入私有挂载命名空间，将已合并的 system 挂成只读，product 副本挂成可写。出错后退出该命名空间并丢弃失败的工作副本。
+
+```sh
+mkdir -p "$WORK/product-work"
+sudo env WORK="$WORK" unshare --mount --propagation private bash
+```
+
+以下步骤在此 shell 内执行。
+
+```sh
+set -eu
+mount -t ext4 -o loop,ro,noload,nosuid,nodev,noexec "$WORK/system.img" "$WORK/view"
+mount -t ext4 -o loop,rw,nosuid,nodev,noexec "$WORK/product-03.img" "$WORK/product-work"
+python3 apex_config.py "$WORK/view" "$WORK/product-work"
+umount "$WORK/product-work" && umount "$WORK/view" || exit 1
+! mountpoint -q "$WORK/product-work" && ! mountpoint -q "$WORK/view" || exit 1
+exit
+```
+
+确认挂载消失并退出命名空间后，检查 product 工作副本。
+
+```sh
+e2fsck -fn "$WORK/product-03.img" || exit 1
+```
+
 ## 打包与检查
-确认三个挂载已消失并退出命名空间后，先跑只读检查，通过后再打包。`pack.py` 按位置接收 stock、工作镜像、product、op list、keys 和必须不存在的输出目录。
+确认挂载已消失并退出命名空间后，先跑只读检查，通过后再打包。`pack.py` 按位置接收 stock、工作镜像、product、op list、keys 和必须不存在的输出目录。初版原始参数保留作对照。展开式 APEX 分支只把 product 换成 `$WORK/product-03.img` 并写入独立输出目录，可以按需选择其中一条路线，所选输出目录须全新。
 
 ```sh
 e2fsck -fn "$WORK/system.img" || exit 1
 set -eu
+# 初版对照（保留原始参数）
 python3 pack.py "$WORK/stock" "$WORK/system.img" "$WORK/donor/product.img" \
   "$WORK/dynamic_partitions_op_list" "$WORK/keys" "$WORK/out"
 python3 layout.py "$WORK/dynamic_partitions_op_list" "$WORK/out"
+# 展开式 APEX 实验分支
+python3 pack.py "$WORK/stock" "$WORK/system.img" "$WORK/product-03.img" \
+  "$WORK/dynamic_partitions_op_list" "$WORK/keys" "$WORK/out-apex"
+python3 layout.py "$WORK/dynamic_partitions_op_list" "$WORK/out-apex"
 python3 -m unittest discover -v
 ```
 以上只完成纯软件构建与静态、单元检查，未验证启动。AVB 与 SELinux 保持启用，原始镜像不得修改，不能保证设备可启动，硬件验收另行进行。
