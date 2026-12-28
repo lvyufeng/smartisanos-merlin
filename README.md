@@ -1,7 +1,9 @@
 # smartisanos-merlin
 
 面向 Redmi 10X 4G（`M2003J15SC` / `merlin`）的 Smartisan OS 8.5.3 移植实验仓。
-项目仍在实验中，尚未验证开机。阶段目标是在真机上运行 SmartisanSystemUI 和桌面。
+首版在真机上停留在 Redmi 标志，重新格式化数据分区后仍未进入桌面。构建、签名验证、SELinux 策略编译和静态 VINTF 检查已完成。当前版本仅用于开发，不能作为日用系统。
+
+[构建说明](BUILD.md) 介绍如何用自备的原厂镜像在 Linux 上组合并验证实验镜像。仓库不提供可直接刷入的固件。
 
 ## 基线与范围
 
@@ -16,7 +18,7 @@
 
 ## system_ext 如何并入
 
-R2 的参考包包含独立 system_ext 镜像。merlin 没有独立 system_ext 分区。Android 11 与 12 的国行 merlin 在 super 内都只有 system、vendor、product 三个动态分区。`/system_ext` 指向 `/system/system_ext`。因此不能直接照搬 R2 的 system_ext 镜像。要把所需内容合并进红米 system 的 `/system/system_ext`，也不要新建独立分区。合并时以目标底包为底，只补入 SmartisanSystemUI、桌面和必需的库、权限、overlay 与资源。冲突项优先保留目标内容。确需覆盖时使用受控 overlay 或明确补丁。合并后检查 manifest、文件权限、SELinux 标签和 system 镜像元数据。
+国行 merlin 的 Android 11 和 12 在 super 内都有 system、vendor、product 三个逻辑分区。`compose.py` 从 R2 的 system 工作副本开始，将 R2 独立 system_ext 镜像的内容合入 `/system/system_ext`，并从红米系统复制根目录的 `/system_ext` 链接。脚本保留 SmartisanSystemUI、桌面及启动类路径，按目录排除部分高通专用服务。`ciltrim.py` 仅移除与红米策略冲突的 11 条供体授权。修改后还需重新编译完整策略、检查 VINTF 和验证镜像。
 
 ## 备份与回滚
 
