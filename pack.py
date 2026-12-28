@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
-from layout import parse_layout, _report
+from layout import parse_layout, _report, _image
 
 
 def run(*argv, capture=False):
@@ -24,6 +24,26 @@ def chain_path(name: str) -> str:
     if name == "vbmeta_system":
         return "system.avbpubkey"
     return name + ".avbpubkey"
+
+
+def requires_erase(size: int, fs_size: int, magic: bytes) -> bool:
+    """Return True only when the image has an old AVB footer past its ext4 filesystem."""
+    if (isinstance(size, bool) or not isinstance(size, int)
+            or isinstance(fs_size, bool) or not isinstance(fs_size, int)):
+        raise ValueError("image sizes must be integers")
+    if size < 0 or fs_size < 0:
+        raise ValueError("image sizes must be non-negative")
+    if not isinstance(magic, (bytes, str)) or len(magic) != 4:
+        raise ValueError("footer magic must be 4 bytes")
+    if size < fs_size:
+        raise ValueError("image is shorter than its ext4 filesystem")
+    if magic in (b"AVBf", "AVBf"):
+        if size == fs_size:
+            raise ValueError("AVB footer magic inside filesystem")
+        return True
+    if size == fs_size:
+        return False
+    raise ValueError("trailing data without AVB footer")
 
 
 def public_key(image):
@@ -59,7 +79,14 @@ def pack(stock, tree, product, ops, keys, dest):
         f = dest / (part + ".img")
         shutil.copyfile(src, f)
         if part == "product":
-            run("avbtool", "erase_footer", "--image", f)
+            info = _image(f)
+            with f.open("rb") as stream:
+                stream.seek(-64, 2)
+                footer = stream.read(64)
+            if len(footer) != 64:
+                raise ValueError("truncated AVB footer")
+            if requires_erase(info["byte_size"], info["fs_length"], footer[:4]):
+                run("avbtool", "erase_footer", "--image", f)
         args = ["--partition_size", str(budget[part]), "--hash_algorithm", "sha256", "--fec_num_roots", "2"]
         maximum = int(run("avbtool", "add_hashtree_footer", *args, "--calc_max_image_size", capture=True))
         run("e2fsck", "-fn", f)
