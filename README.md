@@ -35,6 +35,14 @@ python3 bootcheck.py --usb usb:1-5 --goal desktop --timeout 180
 
 `python3 pstore_summary.py < console.log` 可对有权读取的内核启动记录做本地统计。它最多分析前 16 MiB，只报告固定类别的命中行数、总行数和截断标记。不要把原始日志提交到仓库。
 
+## 单次启动验证
+
+从已确认型号的 TWRP 开始，`python3 verify_cycle.py --usb usb:1-5` 默认只读取两份 ramoops 记录并输出类别计数。请将示例端口换成测试机实际端口。没有可读记录会返回 `no-records` 和非零退出码。
+
+加上 `--start-system` 将从 TWRP **重启一次**并检查桌面。再加 `--recover` 时，若设备退回 FASTBOOT，工具会复核产品代号并尝试一次重启至 Recovery。该操作依赖 bootloader 支持。USB 完全消失、按键干预、需要手动授权等情况仍可能需要人工处理。取回日志后本轮桌面验证仍计为失败。脚本不会自动刷写分区或擦除数据。
+
+可用 `python3 -B -m unittest -q test_port test_bootcheck test_verify_cycle` 离线运行测试。模拟 USB 状态的测试不需要连接手机。
+
 ## 基线与范围
 
 - 目标机为 merlin，非 A/B 动态分区。
