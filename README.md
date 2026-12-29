@@ -19,7 +19,7 @@
 
 国行 Redmi 10X 4G 上的 TWRP 3.7.1_12-0 工程版已启动，ADB 可用，SELinux 为 Enforcing。从设备回读的 system、product、vendor、boot 和 recovery 的 SHA-256 都与各自构建输入或产物一致。未验证触控、解密、备份与还原。工程版提供维护权限，只宜接入受信任的调试主机。
 
-首版 TWRP 会额外加载 vendor 的挂载表，实测自动挂载了数据分区，随后已卸载。后续构建加入 `TW_SKIP_ADDITIONAL_FSTAB`，效果尚待实测。一次从 TWRP 启动系统的测试中，USB 断开后没有自动返回，仍需按键干预。
+首版 TWRP 会自动导入 vendor 的挂载表，实测自动挂载了 /data，随后已卸载，仅宜用于受信任的维护环境。添加 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02 在同一系统上实测出现循环且未出现 ADB，单独恢复首版 TWRP01 后 ADB 恢复，自动挂载的 /data 已卸载。现有结果尚不能确定根因。生成器默认不再强制加入该开关。一次从 TWRP 启动系统的测试中，USB 断开后没有自动返回，仍需按键干预。
 
 选择恢复镜像时应同时核对制造商、型号、平台及分区布局。[Team Win 的同名 merlin 条目](https://www.twrp.me/motorola/motorolamotogturbo.html) 对应 Motorola Moto G Turbo，不能用于这台红米。
 

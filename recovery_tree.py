@@ -194,8 +194,16 @@ def _transform_twrp_merlin(text: str) -> str:
     return _restore_final_newline("".join(output), text)
 
 
-def recovery_mounts(text: str) -> str:
-    """Stop diagnostic TWRP builds from importing vendor fstab mounts."""
+def recovery_mounts(text: str, skip_additional_fstab: bool = False) -> str:
+    """Return text unchanged unless the caller opts into the diagnostic edit.
+
+    The diagnostic TWRP02 build that injects ``TW_SKIP_ADDITIONAL_FSTAB := true``
+    was observed to loop without ADB on the matching merlin tree, so this is
+    opt-in only and callers keep the first-version text verbatim by default.
+    """
+    if not skip_additional_fstab:
+        return text
+
     values: Dict[str, str] = {}
     for line in _split_lines(text):
         body, _ = _split_line_ending(line)
