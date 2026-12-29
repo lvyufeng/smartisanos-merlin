@@ -45,6 +45,10 @@ ls -ldZ -- "$s" "$d"
 
 `boottrace.py` 是 alpha05 新增的启动阶段诊断生成器，只用于诊断。在仓库根目录运行 `python3 -B boottrace.py > merlin-boottrace.rc`，该命令只生成文本 init 脚本，标记由打包后手机上的 init 写入，标记只表示对应状态曾经出现。打包前将生成文件放到系统工作副本的 `/system/etc/init/` 逻辑路径，属主和属组设为 0:0，权限设为 0644，标签设为 `u:object_r:system_file:s0`，并用 `host_init_verifier` 检查。脚本只包含 56 个固定事件和服务状态以及固定阶段标记，标记仅写入 `/cache/merlin-alpha05/`，不含日志，也不修改认证配置。首次测试须使用独立 `/cache`，且 `/cache/merlin-alpha05/` 在启动前不存在。已有标记不能说明当前状态，多次启动的标记会相互混合，权限或挂载问题可能导致标记缺失。
 
+alpha05 启动 Android 后通过 ADB 仍无法确认启动完成，屏幕仍黑屏，按键可进入 TWRP，使用独立 `/cache` 时没有标记。排查发现坚果 R2 系统根中的 `/cache` 是指向 `/data/cache` 的符号链接，红米 10X 4G 国行 Android 11 和 Android 12 两版原厂 system 的该处均为目录，vendor fstab 将 `/cache` 指向独立的 ext4 分区。
+
+alpha06 相对 alpha05 仅在新的离线可写副本中核准该链接后，以原厂 R 系统的空目录替换链接。替换时不跟随链接，保留 `uid=1000`、`gid=2001`、权限 `0770` 和 SELinux 标签 `u:object_r:cache_file:s0`，并应在生成镜像前核验。原件只读，路径不符就停。诊断代码仍使用 `/cache/merlin-alpha05/` 作为标记目录，标记是否可见以及黑屏是否因此修复均待独立验证，不据此认定根因或已经解决。
+
 ## 准备
 - `$WORK` 是新工作区的绝对路径，不要复用旧工作区或使用符号链接，以下命令在公共仓库根目录执行。
 - `donor/` 放 R2 原始的 `system.img`、`system_ext.img`、`product.img` 三个 ext4 镜像。
