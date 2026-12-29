@@ -1,9 +1,9 @@
 # 构建说明
 
-本文说明如何在隔离的 Linux ext4 工作区用纯软件方式构建 Android 11 merlin 到 SmartisanOS 8.5.3 的实验组合。目前真机停在 Redmi 标志，未进桌面，启动未验证。所有写入仅限 `$WORK` 的新工作区和工作副本，不能触碰 `donor/`、`stock/` 原始镜像，不关闭 AVB 或 SELinux，不承诺可启动，刷机和硬件验收不在本文范围。
+本文说明如何在隔离的 Linux ext4 工作区用纯软件方式构建 Android 11 merlin 到 SmartisanOS 8.5.3 的实验组合。alpha04 在单独换回首版 TWRP01 后已推进到真机枚举 Android ADB 的阶段，ADB 状态为 unauthorized，尚未确认系统启动完成或进入锤子桌面。所有写入仅限 `$WORK` 的新工作区和工作副本，不能触碰 `donor/`、`stock/` 原始镜像，不关闭 AVB 或 SELinux，不承诺可启动，刷机和硬件验收不在本文范围。
 ## 国行 Android 12 启动组件对照
 
-alpha04 以 alpha03 的文件系统为起点。保留国行 V12.5.7.0.RJOCNXM 的 vendor 和 R2 的 Android 11 用户空间，使用原机 V13.0.1.0.SJOCNXM 的 boot 和 dtbo。这一组合仍需实机验证。
+alpha04 以 alpha03 的文件系统为起点，在系统根目录补上 `second_stage_resources`。保留国行 V12.5.7.0.RJOCNXM 的 vendor 和 R2 的 Android 11 用户空间，使用原机 V13.0.1.0.SJOCNXM 的 boot 和 dtbo。真机回读时，alpha04 的 system、product、vendor、boot 四项 SHA-256 与构建输入或产物一致，recovery 一项单独换回首版 TWRP01 后 SHA-256 回读匹配。生成器默认使用原有挂载表配置，TWRP01 可用，但可能自动挂载 `/data`。原始 alpha04 附带的 recovery 是加入 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02，实测出现循环且未出现 ADB，不推荐使用。从首版 TWRP01 启动系统后约 15 秒首次枚举到 Android ADB，持续至少 10 分钟未断开，状态为 unauthorized，未获授权前尚不能确认系统启动完成或锤子桌面。此前的两次内核记录均为 PID 1 退出状态 127 后内核崩溃，分别发生在约 1.22 秒和 0.94 秒，未取得精确的失败原文。
 
 [Android 12 的第一阶段 init](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/first_stage_init.cpp) 为第二阶段资源挂载 tmpfs。[SwitchRoot](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/switch_root.cpp) 将挂载移至新根，移动失败会触发致命错误。国行 Android 12 的 system 根目录有 `second_stage_resources`，原厂 Android 11 和本项目的 R2 文件树均缺少它。这个差异可以解释一个可能的失败点，目前没有获得对应的致命错误原文。
 
@@ -145,4 +145,4 @@ python3 pack.py "$WORK/stock" "$WORK/system.img" "$WORK/product-03.img" \
 python3 layout.py "$WORK/dynamic_partitions_op_list" "$WORK/out-apex"
 python3 -m unittest discover -v
 ```
-以上只完成纯软件构建与静态、单元检查，未验证启动。AVB 与 SELinux 保持启用，原始镜像不得修改，不能保证设备可启动，硬件验收另行进行。
+以上只完成纯软件构建与静态、单元检查，不替代真机验证。AVB 与 SELinux 保持启用，原始镜像不得修改，不能保证设备可启动，硬件验收另行进行。自动验证需等用户在设备上确认调试授权，仅 ADB 未授权不足以确认桌面。

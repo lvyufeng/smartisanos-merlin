@@ -12,14 +12,15 @@
 | alpha02，国行 Android 11 启动组件 | 停留在 Redmi 标志，重新格式化数据分区后表现相同 |
 | alpha03，按展开式 APEX 设置 product 属性 | 写入完成，仍停留在 Redmi 标志 |
 | alpha03，换回国行 Android 12 的 boot 和 dtbo | 约 62 秒后自动回到 FASTBOOT |
+| alpha04，补上 system 根的 `second_stage_resources`，搭配国行 Android 12 的 boot 和 dtbo、Android 11 的 vendor 及单独换回的首版 TWRP01 | 从 TWRP01 启动系统后约 15 秒首次枚举到 Android ADB，持续至少 10 分钟未断开，状态 unauthorized，未获授权前尚不能确认系统启动完成，锤子桌面未验证 |
 
-从国行 Android 12 内核留存的记录中读到 `Attempted to kill init! exitcode=0x00007f00`。约 1.22 秒时 PID 1 退出，内核随后崩溃。退出状态 127 无法单独说明原因。移植版和原厂 Android 11 的动态链接器离线检查均能列出 init 的依赖。
+从国行 Android 12 内核留存的记录中读到 `Attempted to kill init! exitcode=0x00007f00`。先前两次运行分别在约 1.22 秒和 0.94 秒时 PID 1 退出 127，内核随后崩溃，未取得精确的失败原文。退出状态 127 无法单独说明原因。移植版和原厂 Android 11 的动态链接器离线检查均能列出 init 的依赖。
 
 ## 恢复环境实测
 
-国行 Redmi 10X 4G 上的 TWRP 3.7.1_12-0 工程版已启动，ADB 可用，SELinux 为 Enforcing。从设备回读的 system、product、vendor、boot 和 recovery 的 SHA-256 都与各自构建输入或产物一致。未验证触控、解密、备份与还原。工程版提供维护权限，只宜接入受信任的调试主机。
+国行 Redmi 10X 4G 上的首版 TWRP01 工程版（TWRP 3.7.1_12-0）已启动，恢复环境 ADB 可用，SELinux 为 Enforcing。alpha04 的 system、product、vendor、boot 四项 SHA-256 真机回读均与各自构建输入或产物一致，单独换回的 TWRP01 recovery 真机回读也与构建产物一致。未验证触控、解密、备份与还原。工程版提供维护权限，只宜接入受信任的调试主机。
 
-首版 TWRP 会自动导入 vendor 的挂载表，实测自动挂载了 /data，随后已卸载，仅宜用于受信任的维护环境。添加 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02 在同一系统上实测出现循环且未出现 ADB，单独恢复首版 TWRP01 后 ADB 恢复，自动挂载的 /data 已卸载。现有结果尚不能确定根因。生成器默认不再强制加入该开关。一次从 TWRP 启动系统的测试中，USB 断开后没有自动返回，仍需按键干预。
+首版 TWRP01 会自动导入 vendor 的挂载表，实测自动挂载了 /data，随后已卸载。alpha04 原始附带的 recovery 是添加 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02，在同一系统上实测出现循环且未出现 ADB，仅换回首版 TWRP01 后 ADB 恢复。现有结果尚不能确定根因。生成器默认不再强制加入该开关。alpha03 先前有一次从 TWRP 启动系统的测试，USB 断开后没有自动返回，仍需按键干预。
 
 选择恢复镜像时应同时核对制造商、型号、平台及分区布局。[Team Win 的同名 merlin 条目](https://www.twrp.me/motorola/motorolamotogturbo.html) 对应 Motorola Moto G Turbo，不能用于这台红米。
 
@@ -47,7 +48,7 @@ python3 bootcheck.py --usb usb:1-5 --goal desktop --timeout 180
 
 加上 `--start-system` 将从 TWRP **重启一次**并检查桌面。再加 `--recover` 时，若设备退回 FASTBOOT，工具会复核产品代号并尝试一次重启至 Recovery。该操作依赖 bootloader 支持。USB 完全消失、按键干预、需要手动授权等情况仍可能需要人工处理。取回日志后本轮桌面验证仍计为失败。脚本不会自动刷写分区或擦除数据。
 
-可用 `python3 -B -m unittest -q test_port test_bootcheck test_verify_cycle` 离线运行测试。模拟 USB 状态的测试不需要连接手机。
+可用 `python3 -B -m unittest -q test_port test_bootcheck test_verify_cycle test_recovery_tree` 离线运行测试。模拟 USB 状态和恢复环境生成器的测试不需要连接手机。
 
 ## 基线与范围
 
