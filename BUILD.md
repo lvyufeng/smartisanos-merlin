@@ -1,9 +1,13 @@
 # 构建说明
 
-本文说明如何在隔离的 Linux ext4 工作区用纯软件方式构建 Android 11 merlin 到 SmartisanOS 8.5.3 的实验组合。alpha04 在单独换回首版 TWRP01 后已推进到真机枚举 Android ADB 的阶段，ADB 状态为 unauthorized，尚未确认系统启动完成或进入锤子桌面。所有写入仅限 `$WORK` 的新工作区和工作副本，不能触碰 `donor/`、`stock/` 原始镜像，不关闭 AVB 或 SELinux，不承诺可启动，刷机和硬件验收不在本文范围。
+本文说明如何在隔离的 Linux ext4 工作区用纯软件方式构建 Android 11 merlin 到 SmartisanOS 8.5.3 的实验组合。alpha04 使用首版 TWRP01 已推进到真机枚举 Android ADB 的阶段，历次 ADB 检查均显示 unauthorized，屏幕一直黑屏，尚未确认系统启动完成或进入锤子桌面。所有写入仅限 `$WORK` 的新工作区和工作副本，不能触碰 `donor/`、`stock/` 原始镜像，不关闭 AVB 或 SELinux，不承诺可启动，刷机和硬件验收不在本文范围。
 ## 国行 Android 12 启动组件对照
 
-alpha04 以 alpha03 的文件系统为起点，在系统根目录补上 `second_stage_resources`。保留国行 V12.5.7.0.RJOCNXM 的 vendor 和 R2 的 Android 11 用户空间，使用原机 V13.0.1.0.SJOCNXM 的 boot 和 dtbo。真机回读时，alpha04 的 system、product、vendor、boot 四项 SHA-256 与构建输入或产物一致，recovery 一项单独换回首版 TWRP01 后 SHA-256 回读匹配。生成器默认使用原有挂载表配置，TWRP01 可用，但可能自动挂载 `/data`。原始 alpha04 附带的 recovery 是加入 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02，实测出现循环且未出现 ADB，不推荐使用。从首版 TWRP01 启动系统后约 15 秒首次枚举到 Android ADB，持续至少 10 分钟未断开，状态为 unauthorized，未获授权前尚不能确认系统启动完成或锤子桌面。此前的两次内核记录均为 PID 1 退出状态 127 后内核崩溃，分别发生在约 1.22 秒和 0.94 秒，未取得精确的失败原文。
+alpha04 以 alpha03 的文件系统为起点，在系统根目录补上 `second_stage_resources`。保留国行 V12.5.7.0.RJOCNXM 的 vendor 和 R2 的 Android 11 用户空间，使用原机 V13.0.1.0.SJOCNXM 的 boot 和 dtbo。
+
+真机回读时，alpha04 的 system、product、vendor、boot 四项 SHA-256 与构建输入或产物一致，recovery 一项使用首版 TWRP01 时 SHA-256 回读匹配。生成器默认使用原有挂载表配置，TWRP01 可用，但可能自动挂载 `/data`。原始 alpha04 附带的 recovery 是加入 `TW_SKIP_ADDITIONAL_FSTAB := true` 的诊断版 TWRP02，实测出现循环且未出现 ADB，不推荐使用。
+
+首版 TWRP01 在本次测试期间一直保留。从首版 TWRP01 启动系统后约 15 秒首次枚举到 Android ADB，Android USB 接口连续在线 48 分 05 秒，历次 ADB 检查均显示 unauthorized，屏幕一直黑屏。回到 FASTBOOT 后再次进入首版 TWRP，pstore 为空。未获授权前尚不能确认系统启动完成或锤子桌面。此前的两次内核记录均为 PID 1 退出状态 127 后内核崩溃，分别发生在约 1.22 秒和 0.94 秒，未取得精确的失败原文。
 
 [Android 12 的第一阶段 init](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/first_stage_init.cpp) 为第二阶段资源挂载 tmpfs。[SwitchRoot](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/switch_root.cpp) 将挂载移至新根，移动失败会触发致命错误。国行 Android 12 的 system 根目录有 `second_stage_resources`，原厂 Android 11 和本项目的 R2 文件树均缺少它。这个差异可以解释一个可能的失败点，目前没有获得对应的致命错误原文。
 
@@ -36,6 +40,10 @@ ls -ldZ -- "$s" "$d"
 使用 [TWRP 12.1 源码清单](https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp/tree/6dc117d9cbd08430daa16db2013560e1c4017fa8)和 [MT6768 设备树](https://github.com/surblazer/twrp_device_xiaomi_merlin/tree/9eca6361e00d4d783bac01554c4aa5a0574b91b4)的工作副本。原设备树的产品名、super 容量和预编译硬件组件不能照搬。用自备的国行 V13.0.1.0.SJOCNXM 原厂 recovery 解包出 `kernel`、`dtb`、`recovery_dtbo`，三者放在同一输入目录。先核对 boot header v2、2048 字节页和原厂 64 MiB 分区，确认重新封装的原始内容与原件一致。
 
 `python3 recovery_tree.py TREE STOCK OUT` 在新目录中替换上述文件并校正基础配置。它只准备设备树。首次实测还排除了社区树中的第三方解密组件和数据分区挂载项，按原机 USB 控制器配置了启动脚本。构建目标为 `twrp_merlin-eng` 的 `recoveryimage`。工程固件仅限自有测试机调试使用，本仓不分发厂商镜像、私钥或已编译 Recovery。
+
+## 启动阶段诊断
+
+`boottrace.py` 是 alpha05 新增的启动阶段诊断生成器，只用于诊断。在仓库根目录运行 `python3 -B boottrace.py > merlin-boottrace.rc`，该命令只生成文本 init 脚本，标记由打包后手机上的 init 写入，标记只表示对应状态曾经出现。打包前将生成文件放到系统工作副本的 `/system/etc/init/` 逻辑路径，属主和属组设为 0:0，权限设为 0644，标签设为 `u:object_r:system_file:s0`，并用 `host_init_verifier` 检查。脚本只包含 56 个固定事件和服务状态以及固定阶段标记，标记仅写入 `/cache/merlin-alpha05/`，不含日志，也不修改认证配置。首次测试须使用独立 `/cache`，且 `/cache/merlin-alpha05/` 在启动前不存在。已有标记不能说明当前状态，多次启动的标记会相互混合，权限或挂载问题可能导致标记缺失。
 
 ## 准备
 - `$WORK` 是新工作区的绝对路径，不要复用旧工作区或使用符号链接，以下命令在公共仓库根目录执行。
