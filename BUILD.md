@@ -55,7 +55,7 @@ exit
 ```
 
 ## 展开式 APEX（实验分支）
-R2 的 `system/apex` 提供展开目录，红米 vendor 却声明 `ro.apex.updatable=true`。[Android 11 的 init](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/mount_namespace.cpp) 在此配置下跳过展开目录的激活。由于 [product 属性最后加载](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/property_service.cpp)，可以在 product 工作副本中将该值设为 `false`。这项改动保留 AVB 和 SELinux，尚未完成实机验证。
+R2 的 `system/apex` 提供展开目录，红米 vendor 却声明 `ro.apex.updatable=true`。[Android 11 的 init](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/mount_namespace.cpp) 在此配置下跳过展开目录的激活。由于 [product 属性最后加载](https://github.com/aosp-mirror/platform_system_core/blob/android-11.0.0_r48/init/property_service.cpp)，可以在 product 工作副本中将该值设为 `false`。这项改动保留 AVB 和 SELinux。alpha03 离线检查确认了属性覆盖，实机仍卡在 Redmi 标志，尚无运行时属性读数。
 
 已知 `donor/product.img` 为 Android 11 ext4 shared_blocks。必须使用全新工作副本 `$WORK/product-03.img`，先确认它不存在且不是符号链接，原始镜像保持只读。
 

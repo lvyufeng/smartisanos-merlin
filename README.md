@@ -1,9 +1,39 @@
 # smartisanos-merlin
 
 面向 Redmi 10X 4G（`M2003J15SC` / `merlin`）的 Smartisan OS 8.5.3 移植实验仓。
-首版在真机上停留在 Redmi 标志，重新格式化数据分区后仍未进入桌面。构建、签名验证、SELinux 策略编译和静态 VINTF 检查已完成。当前版本仅用于开发，不能作为日用系统。
+已完成移植镜像构建、签名验证、SELinux 策略编译和静态 VINTF 检查。真机尚未进入锤子桌面，当前版本仅用于开发。
 
 [构建说明](BUILD.md) 介绍如何用自备的原厂镜像在 Linux 上组合并验证实验镜像。仓库不提供可直接刷入的固件。
+
+## 实机进度
+
+| 组合 | 实机结果 |
+| --- | --- |
+| alpha02，国行 Android 11 启动组件 | 停留在 Redmi 标志，重新格式化数据分区后表现相同 |
+| alpha03，按展开式 APEX 设置 product 属性 | 写入完成，仍停留在 Redmi 标志 |
+| alpha03，换回国行 Android 12 的 boot 和 dtbo | 约 62 秒后自动回到 FASTBOOT |
+
+一次独立诊断在内核留存记录中检出了 `Kernel panic` 字样。仅凭这个标记无法确定出错的启动轮次和崩溃原因。
+
+选择恢复镜像时应同时核对制造商、型号、平台及分区布局。[Team Win 的同名 merlin 条目](https://www.twrp.me/motorola/motorolamotogturbo.html) 对应 Motorola Moto G Turbo，不能用于这台红米。
+
+## 只读验收
+
+在连接测试机的 Linux 主机上准备 Python 3.10 以上版本以及 Android Platform Tools。把下方示例中的 `usb:1-5` 换成目标机实际的 USB 物理端口。脚本不会重启、刷写或清空手机。
+
+```sh
+python3 bootcheck.py --usb usb:1-5 --goal desktop --timeout 180
+```
+
+| `--goal` | 退出码为 0 的条件 |
+| --- | --- |
+| `fastboot` | 该端口的 Fastboot 返回产品代号 `merlin` |
+| `twrp` | 代号匹配，处于恢复模式且读到 TWRP 版本 |
+| `desktop` | 连续三次确认系统启动完成，版本为 8.5.3，`com.android.systemui` 正在运行，默认 HOME 和前台应用均为 `com.smartisanos.launcher` |
+
+脚本输出 JSON 行。超时、设备不匹配及持续未授权都会以非零状态退出。普通 Recovery 无法通过 TWRP 检查。产品代号只用于判断运行状态，不能单独证明硬件型号或镜像兼容性。
+
+`python3 pstore_summary.py < console.log` 可对有权读取的内核启动记录做本地统计。它最多分析前 16 MiB，只报告固定类别的命中行数、总行数和截断标记。不要把原始日志提交到仓库。
 
 ## 基线与范围
 
