@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,6 +31,17 @@ OMIT = {
 
 def excluded(rel):
     return any(rel == prefix or rel.startswith(prefix + "/") for prefix in OMIT)
+
+
+def merlin_media_profiles(text):
+    # R2 lists a missing vendor profile XML twice; merlin only ships the V1_0 file.
+    old = "media.settings.xml=/vendor/etc/media_profiles_vendor.xml"
+    new = "media.settings.xml=/vendor/etc/media_profiles_V1_0.xml"
+    lines = re.split(r"(\r\n|\n|\r)", text)
+    for i in range(0, len(lines), 2):
+        if lines[i] == old:
+            lines[i] = new
+    return "".join(lines)
 
 
 def plain(path):
@@ -113,6 +125,7 @@ def compose(root, ext, stock, adb=False):
     ):
         if not any(line.startswith(key + "=") for line in text.splitlines()):
             text = text.rstrip("\n") + "\n" + key + "=" + value + "\n"
+    text = merlin_media_profiles(text)
     prop.write_text(text)
     if adb:
         default = plain(system / "etc/prop.default")
