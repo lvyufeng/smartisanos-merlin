@@ -10,9 +10,12 @@ import bootcheck
 import pstore_summary
 
 _MODEL = "Redmi 10X 4G"
+_PSTORE_CONSOLE = "/sys/fs/pstore/console-ramoops-0"
+_PSTORE_CONSOLE_FALLBACK = "/sys/fs/pstore/console-ramoops"
+_PSTORE_DMESG = "/sys/fs/pstore/dmesg-ramoops-0"
 _PSTORE = (
-    "/sys/fs/pstore/console-ramoops-0",
-    "/sys/fs/pstore/dmesg-ramoops-0",
+    _PSTORE_CONSOLE,
+    _PSTORE_DMESG,
 )
 
 def decide(state, streak, departed, requested):
@@ -46,17 +49,29 @@ def _model_ok(usb, deadline):
     return (proc is not None and proc.returncode == 0
             and (proc.stdout or "").rstrip("\r\n") == _MODEL)
 
+def _read_pstore(usb, path, deadline):
+    proc = _run(["adb", "-s", usb, "shell", "cat", path], deadline)
+    if proc is None or proc.returncode != 0:
+        return None
+    text = proc.stdout or ""
+    return text if text.strip() else None
+
 def _collect(usb, deadline):
     counts = {name: 0 for name, _ in pstore_summary._RULES}
-    saw_data = False
-    for path in _PSTORE:
-        proc = _run(["adb", "-s", usb, "shell", "cat", path], deadline)
-        if proc is not None and proc.returncode == 0 and (proc.stdout or "").strip():
-            saw_data = True
-            for line in proc.stdout.splitlines():
-                for category in pstore_summary.categories(line):
-                    counts[category] += 1
-    return counts if saw_data else None
+    texts = []
+    console = _read_pstore(usb, _PSTORE_CONSOLE, deadline)
+    if console is None:
+        console = _read_pstore(usb, _PSTORE_CONSOLE_FALLBACK, deadline)
+    if console is not None:
+        texts.append(console)
+    dmesg = _read_pstore(usb, _PSTORE_DMESG, deadline)
+    if dmesg is not None:
+        texts.append(dmesg)
+    for text in texts:
+        for line in text.splitlines():
+            for category in pstore_summary.categories(line):
+                counts[category] += 1
+    return counts if texts else None
 
 def _summarize(usb, deadline):
     counts = _collect(usb, deadline)

@@ -1,6 +1,42 @@
 # 构建说明
 
 本文说明如何在隔离的 Linux ext4 工作区用纯软件方式构建 Android 11 merlin 到 SmartisanOS 8.5.3 的实验组合。目前真机停在 Redmi 标志，未进桌面，启动未验证。所有写入仅限 `$WORK` 的新工作区和工作副本，不能触碰 `donor/`、`stock/` 原始镜像，不关闭 AVB 或 SELinux，不承诺可启动，刷机和硬件验收不在本文范围。
+## 国行 Android 12 启动组件对照
+
+alpha04 以 alpha03 的文件系统为起点。保留国行 V12.5.7.0.RJOCNXM 的 vendor 和 R2 的 Android 11 用户空间，使用原机 V13.0.1.0.SJOCNXM 的 boot 和 dtbo。这一组合仍需实机验证。
+
+[Android 12 的第一阶段 init](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/first_stage_init.cpp) 为第二阶段资源挂载 tmpfs。[SwitchRoot](https://github.com/aosp-mirror/platform_system_core/blob/android-12.0.0_r34/init/switch_root.cpp) 将挂载移至新根，移动失败会触发致命错误。国行 Android 12 的 system 根目录有 `second_stage_resources`，原厂 Android 11 和本项目的 R2 文件树均缺少它。这个差异可以解释一个可能的失败点，目前没有获得对应的致命错误原文。
+
+在完成下文的系统组合后、卸载可写工作副本前，可用以下步骤重现本次实验。仅用于这个 Android 12 启动组合。令 `SRC` 指向已核验且只读挂载的国行 Android 12 原厂 system 镜像根目录，`DST` 指向刚组合好的专用可写镜像根目录。两个变量都应是独立挂载点的绝对路径。
+
+```sh
+(
+set -eu
+: "${SRC:?}" "${DST:?}"
+test "$SRC" != / && test "$DST" != / || exit 1
+mountpoint -q "$SRC" && mountpoint -q "$DST" || exit 1
+findmnt -n -o OPTIONS --mountpoint "$SRC" | grep -Eq '(^|,)ro(,|$)' || exit 1
+findmnt -n -o OPTIONS --mountpoint "$DST" | grep -Eq '(^|,)rw(,|$)' || exit 1
+grep -qx 'ro.product.system.device=merlin' "$SRC/system/build.prop"
+grep -qx 'ro.smartisan.version=8.5.3-202207181710-user-drw' "$DST/system/build.prop"
+s="$SRC/second_stage_resources"
+d="$DST/second_stage_resources"
+test -d "$s" && test ! -L "$s" && test ! -e "$d" && test ! -L "$d" || exit 1
+entry=$(find "$s" -mindepth 1 -print -quit)
+test -z "$entry" || exit 1
+cp -aT -- "$s" "$d"
+ls -ldZ -- "$s" "$d"
+)
+```
+
+实测原件为空目录，属主及属组均为 root，权限 0755，标签为 `u:object_r:tmpfs:s0`。卸载后复查 ext4，再生成新的哈希树和签名。若使用单独签名的开发版 recovery，传入打包工具的临时基线目录也需要放入同一份 recovery，使顶层签名链引用正确的公钥。
+
+## 诊断 Recovery
+
+使用 [TWRP 12.1 源码清单](https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp/tree/6dc117d9cbd08430daa16db2013560e1c4017fa8)和 [MT6768 设备树](https://github.com/surblazer/twrp_device_xiaomi_merlin/tree/9eca6361e00d4d783bac01554c4aa5a0574b91b4)的工作副本。原设备树的产品名、super 容量和预编译硬件组件不能照搬。用自备的国行 V13.0.1.0.SJOCNXM 原厂 recovery 解包出 `kernel`、`dtb`、`recovery_dtbo`，三者放在同一输入目录。先核对 boot header v2、2048 字节页和原厂 64 MiB 分区，确认重新封装的原始内容与原件一致。
+
+`python3 recovery_tree.py TREE STOCK OUT` 在新目录中替换上述文件并校正基础配置。它只准备设备树。首次实测还排除了社区树中的第三方解密组件和数据分区挂载项，按原机 USB 控制器配置了启动脚本。构建目标为 `twrp_merlin-eng` 的 `recoveryimage`。工程固件仅限自有测试机调试使用，本仓不分发厂商镜像、私钥或已编译 Recovery。
+
 ## 准备
 - `$WORK` 是新工作区的绝对路径，不要复用旧工作区或使用符号链接，以下命令在公共仓库根目录执行。
 - `donor/` 放 R2 原始的 `system.img`、`system_ext.img`、`product.img` 三个 ext4 镜像。

@@ -13,7 +13,13 @@
 | alpha03，按展开式 APEX 设置 product 属性 | 写入完成，仍停留在 Redmi 标志 |
 | alpha03，换回国行 Android 12 的 boot 和 dtbo | 约 62 秒后自动回到 FASTBOOT |
 
-一次独立诊断在内核留存记录中检出了 `Kernel panic` 字样。仅凭这个标记无法确定出错的启动轮次和崩溃原因。
+从国行 Android 12 内核留存的记录中读到 `Attempted to kill init! exitcode=0x00007f00`。约 1.22 秒时 PID 1 退出，内核随后崩溃。退出状态 127 无法单独说明原因。移植版和原厂 Android 11 的动态链接器离线检查均能列出 init 的依赖。
+
+## 恢复环境实测
+
+国行 Redmi 10X 4G 上的 TWRP 3.7.1_12-0 工程版已启动，ADB 可用，SELinux 为 Enforcing。从设备回读的 system、product、vendor、boot 和 recovery 的 SHA-256 都与各自构建输入或产物一致。未验证触控、解密、备份与还原。工程版提供维护权限，只宜接入受信任的调试主机。
+
+首版 TWRP 会额外加载 vendor 的挂载表，实测自动挂载了数据分区，随后已卸载。后续构建加入 `TW_SKIP_ADDITIONAL_FSTAB`，效果尚待实测。一次从 TWRP 启动系统的测试中，USB 断开后没有自动返回，仍需按键干预。
 
 选择恢复镜像时应同时核对制造商、型号、平台及分区布局。[Team Win 的同名 merlin 条目](https://www.twrp.me/motorola/motorolamotogturbo.html) 对应 Motorola Moto G Turbo，不能用于这台红米。
 

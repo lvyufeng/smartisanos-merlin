@@ -16,6 +16,8 @@ FASTBOOT = {"transport": "fastboot", "device": "merlin"}
 UNAUTHORIZED = {"transport": "unauthorized"}
 RAW = "kernel panic - not syncing: secret raw log line"
 PSTORE_PATH = "/sys/fs/pstore/console-ramoops-0"
+FALLBACK_PATH = "/sys/fs/pstore/console-ramoops"
+DMESG_PATH = "/sys/fs/pstore/dmesg-ramoops-0"
 
 def result(rc=0, out="", err=""): return SimpleNamespace(returncode=rc, stdout=out, stderr=err)
 
@@ -44,7 +46,12 @@ class VerifyCycleTest(unittest.TestCase):
             if rest == ["shell", "getprop", "ro.product.model"]:
                 return result(0, model + "\n")
             if rest[:2] == ["shell", "cat"]:
-                return result(0, pstore.get(rest[2], "") if pstore else "")
+                if pstore and rest[2] in pstore:
+                    value = pstore[rest[2]]
+                    if value is None:
+                        return result(1)
+                    return result(0, value)
+                return result(0, "")
             if rest == ["reboot"]:
                 return result(reboot_rc)
             if rest == ["reboot", "recovery"]:
@@ -62,6 +69,8 @@ class VerifyCycleTest(unittest.TestCase):
         for argv in calls:
             self.assertIn(argv[0], ("adb", "fastboot"))
             self.assertEqual(argv[1:3], ["-s", USB])
+            if argv[3:5] == ["shell", "cat"]:
+                self.assertIn(argv[5], (PSTORE_PATH, FALLBACK_PATH, DMESG_PATH))
         self.assertEqual(probed, [USB] * len(probed))
         return rc, calls, out.getvalue(), clock, pending
 
@@ -139,6 +148,77 @@ class VerifyCycleTest(unittest.TestCase):
         self.assertEqual(pending, [DESKTOP])
         self.assertFalse(any(c[0] == "fastboot" for c in calls))
         self.assertEqual(clock.sleeps, [])
+
+    def test_console_fallback_when_primary_missing(self):
+        rc, calls, out, clock, _ = self.run_cycle(
+            [TWRP],
+            pstore={FALLBACK_PATH: RAW + "\n",
+                    DMESG_PATH: "avc: denied { read }\n"})
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["status"], "collected")
+        self.assertEqual(payload["counts"]["panic"], 1)
+        self.assertEqual(payload["counts"]["selinux-denial"], 1)
+        cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+        self.assertEqual(cat_paths, [PSTORE_PATH, FALLBACK_PATH, DMESG_PATH])
+        self.assertNotIn("secret raw log", out)
+        self.assertEqual(clock.sleeps, [])
+
+    def test_console_fallback_when_primary_empty(self):
+        for empty in ("", " \n\r\n"):
+            rc, calls, out, _, _ = self.run_cycle(
+                [TWRP],
+                pstore={PSTORE_PATH: empty, FALLBACK_PATH: RAW})
+            self.assertEqual(rc, 0)
+            payload = json.loads(out)
+            self.assertEqual(payload["status"], "collected")
+            self.assertEqual(payload["counts"]["panic"], 1)
+            cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+            self.assertEqual(cat_paths, [PSTORE_PATH, FALLBACK_PATH, DMESG_PATH])
+
+    def test_console_fallback_when_primary_read_fails(self):
+        rc, calls, out, _, _ = self.run_cycle(
+            [TWRP], pstore={PSTORE_PATH: None, FALLBACK_PATH: RAW})
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["status"], "collected")
+        self.assertEqual(payload["counts"]["panic"], 1)
+        cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+        self.assertEqual(cat_paths, [PSTORE_PATH, FALLBACK_PATH, DMESG_PATH])
+
+    def test_console_fallback_empty_exits_1(self):
+        rc, calls, out, _, _ = self.run_cycle(
+            [TWRP], pstore={PSTORE_PATH: None, FALLBACK_PATH: ""})
+        self.assertEqual(rc, 1)
+        self.assertEqual(json.loads(out), {"status": "no-records"})
+        cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+        self.assertEqual(cat_paths, [PSTORE_PATH, FALLBACK_PATH, DMESG_PATH])
+        self.assertFalse(any("reboot" in c for c in calls))
+
+    def test_console_fallback_not_read_when_primary_present(self):
+        rc, calls, out, _, _ = self.run_cycle(
+            [TWRP],
+            pstore={PSTORE_PATH: RAW + "\n",
+                    FALLBACK_PATH: RAW + "\n",
+                    DMESG_PATH: "kernel panic - not syncing\n"})
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["status"], "collected")
+        self.assertEqual(payload["counts"]["panic"], 2)
+        cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+        self.assertEqual(cat_paths, [PSTORE_PATH, DMESG_PATH])
+        self.assertNotIn(FALLBACK_PATH, cat_paths)
+
+    def test_primary_and_fallback_same_data_counted_once(self):
+        rc, calls, out, _, _ = self.run_cycle(
+            [TWRP],
+            pstore={PSTORE_PATH: RAW + "\n", FALLBACK_PATH: RAW + "\n"})
+        self.assertEqual(rc, 0)
+        payload = json.loads(out)
+        self.assertEqual(payload["status"], "collected")
+        self.assertEqual(payload["counts"]["panic"], 1)
+        cat_paths = [c[5] for c in calls if c[3:5] == ["shell", "cat"]]
+        self.assertEqual(cat_paths, [PSTORE_PATH, DMESG_PATH])
 
 if __name__ == "__main__":
     unittest.main()

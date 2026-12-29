@@ -51,6 +51,7 @@ _SIZE_TRANSFORMS = {
 _DROP_BOARD_COMMENT = "# Hack: prevent anti rollback"
 _SYSTEM_PROP_DELETE = frozenset({"ro.secure=0", "ro.adb.secure=0"})
 _PRODUCT_MODEL = "Redmi 10X 4G"
+_PRODUCT_RELEASE_NAME = "Redmi 10X 4G"
 
 _STOCK_ARTIFACTS: Tuple[Tuple[str, Path], ...] = (
     ("kernel", Path("prebuilt") / "Image.gz"),
@@ -182,9 +183,63 @@ def _transform_twrp_merlin(text: str) -> str:
         match = _ANY_ASSIGN_RE.match(body)
         if match is not None and match.group("name") == "PRODUCT_MODEL":
             output.append("PRODUCT_MODEL := {}{}".format(_PRODUCT_MODEL, ending))
+        elif match is not None and match.group("name") == "PRODUCT_RELEASE_NAME":
+            output.append(
+                "PRODUCT_RELEASE_NAME := {}{}".format(
+                    _PRODUCT_RELEASE_NAME, ending
+                )
+            )
         else:
             output.append(line)
     return _restore_final_newline("".join(output), text)
+
+
+def recovery_mounts(text: str) -> str:
+    """Stop diagnostic TWRP builds from importing vendor fstab mounts."""
+    values: Dict[str, str] = {}
+    for line in _split_lines(text):
+        body, _ = _split_line_ending(line)
+        match = _ANY_ASSIGN_RE.match(body)
+        if match is None:
+            continue
+        name = match.group("name")
+        operator = match.group("op")
+        value = match.group("value").strip()
+        if operator == "+=":
+            previous = values.get(name, "")
+            values[name] = "{}{}".format(
+                previous, (" " + value) if previous and value else value
+            )
+        elif operator == "?=":
+            if name not in values:
+                values[name] = value
+        else:
+            values[name] = value
+
+    if (
+        values.get("TARGET_BOARD_PLATFORM") != "mt6768"
+        or values.get("BOARD_RECOVERYIMAGE_PARTITION_SIZE") != "67108864"
+    ):
+        return text
+
+    crlf_count = text.count("\r\n")
+    lf_count = text.count("\n") - crlf_count
+    newline = "\r\n" if crlf_count > lf_count else "\n"
+    if crlf_count == 0 and lf_count == 0 and "\r" in text:
+        newline = "\r"
+
+    output: List[str] = []
+    for line in _split_lines(text):
+        body, _ = _split_line_ending(line)
+        match = _ANY_ASSIGN_RE.match(body)
+        if match is not None and match.group("name") == "TW_SKIP_ADDITIONAL_FSTAB":
+            continue
+        output.append(line)
+
+    prefix = "".join(output)
+    if prefix and not prefix.endswith(("\n", "\r")):
+        prefix += newline
+    return prefix + "TW_SKIP_ADDITIONAL_FSTAB := true" + newline
 
 
 def transform(name: str, text: str) -> str:
@@ -426,6 +481,19 @@ def prepare_tree(tree: Path, stock: Path, out: Path) -> None:
                 )
 
         _validate_device_features(out)
+
+        board_config = out / "BoardConfig.mk"
+        if board_config.is_file():
+            original_text = _read_text(board_config)
+            transformed_text = recovery_mounts(original_text)
+            if transformed_text != original_text:
+                _write_text(board_config, transformed_text)
+                if _read_text(board_config) != transformed_text:
+                    raise RecoveryTreeError(
+                        "failed to persist recovery mounts for {}".format(
+                            board_config
+                        )
+                    )
 
         for source_name, relative_destination in _STOCK_ARTIFACTS:
             source = stock / source_name
