@@ -47,7 +47,13 @@ ls -ldZ -- "$s" "$d"
 
 alpha05 启动 Android 后通过 ADB 仍无法确认启动完成，屏幕仍黑屏，按键可进入 TWRP，使用独立 `/cache` 时没有标记。排查发现坚果 R2 系统根中的 `/cache` 是指向 `/data/cache` 的符号链接，红米 10X 4G 国行 Android 11 和 Android 12 两版原厂 system 的该处均为目录，vendor fstab 将 `/cache` 指向独立的 ext4 分区。
 
-alpha06 相对 alpha05 仅在新的离线可写副本中核准该链接后，以原厂 R 系统的空目录替换链接。替换时不跟随链接，保留 `uid=1000`、`gid=2001`、权限 `0770` 和 SELinux 标签 `u:object_r:cache_file:s0`，并应在生成镜像前核验。原件只读，路径不符就停。诊断代码仍使用 `/cache/merlin-alpha05/` 作为标记目录，标记是否可见以及黑屏是否因此修复均待独立验证，不据此认定根因或已经解决。
+alpha06 相对 alpha05 仅在新的离线可写副本中核准该链接后，以原厂 R 系统的空目录替换链接。替换时不跟随链接，保留 `uid=1000`、`gid=2001`、权限 `0770` 和 SELinux 标签 `u:object_r:cache_file:s0`，并应在生成镜像前核验。原件只读，路径不符就停。诊断代码仍使用 `/cache/merlin-alpha05/` 作为标记目录。恢复真实 `/cache` 目录后实机仍黑屏，从 TWRP 读到该目录下 27 个标记，说明标记已可见，黑屏未因此修复，根因仍未确定。
+
+按文件最近 mtime 相对最早值还原 alpha06 的标记时序，时间单位为秒，精度只到秒。第 1 秒出现 APEX ready 和 MTK 显示服务 running，第 3 秒 bootanim running，第 5 秒 stopped，第 7 秒主副 Zygote、netd、SurfaceFlinger 均为 restarting，第 11 秒四者都留下 running 标记。未出现 `sys.boot_completed=1`、`dev.bootcomplete=1` 或 `service.bootanim.exit=1`。实机 init 配置显示，主 Zygote 的 onrestart 会重启 netd 和 SurfaceFlinger，netd 重启两个 Zygote，SurfaceFlinger 或副 Zygote 重启主 Zygote。这些依赖可造成级联重启，目前不能确定首个异常进程。标记只表示对应状态曾出现，最近 mtime 会丢失重复写入和同一秒内的先后关系，现有数据不足以判断启动完成或确定根因。
+
+alpha07 改用开发诊断，用于在启动阶段采集固定标记。生成方式为在仓库根目录运行 `python3 -B crashtrace.py > merlin-boottrace.rc`，输出取代前一次的 `merlin-boottrace.rc`。该命令会覆盖已有同名文件，建议在独立工作副本中执行。生成脚本在测试系统上启动 17 个内建 logcat 进程，覆盖 15 类系统异常和 ctrl、live 两个对照，超时时间为 80 秒。其中 ctrl 为预期无命中的超时对照，live 为匹配任一筛选消息的正对照，两者均可能启动失败。脚本只让 init 向 `/cache/merlin-alpha07` 写入固定为 1 的标记，不保存原始日志。测试前须确认 `/cache/merlin-alpha07` 不存在，已有标记会与本次结果混合。运行期间会增加设备负载，该诊断仅用于开发阶段。
+
+`begin` 表示本轮诊断开始，`server-N` 中的 N 为 1 到 4，对应 `sys.system_server.start_count`，`complete` 表示 init 曾观察到 `sys.boot_completed=1`，仍需单独核验锤子桌面是否在前台，`end-KIND` 表示 KIND 对应的 logcat 进程结束，KIND 指 15 类系统异常之一或 ctrl、live 对照。判断是否命中需按各进程退出时间并结合两个对照推断，启动失败或超时均可导致停止，不能把所有提前停止都解释成命中。
 
 ## 准备
 - `$WORK` 是新工作区的绝对路径，不要复用旧工作区或使用符号链接，以下命令在公共仓库根目录执行。

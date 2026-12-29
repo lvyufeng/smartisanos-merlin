@@ -1,7 +1,7 @@
 # smartisanos-merlin
 
 面向 Redmi 10X 4G（`M2003J15SC` / `merlin`）的 Smartisan OS 8.5.3 移植实验仓。
-已完成移植镜像构建、签名验证、SELinux 策略编译和静态 VINTF 检查。真机尚未进入锤子桌面，当前版本仅用于开发。
+已完成移植镜像构建、签名验证、SELinux 策略编译和静态 VINTF 检查。alpha06 真机仍黑屏且未确认启动完成，锤子桌面尚未进入，当前版本仅用于开发。
 
 [构建说明](BUILD.md) 介绍如何用自备的原厂镜像在 Linux 上组合并验证实验镜像。仓库不提供可直接刷入的固件。
 
@@ -13,6 +13,10 @@
 | alpha03，按展开式 APEX 设置 product 属性 | 写入完成，仍停留在 Redmi 标志 |
 | alpha03，换回国行 Android 12 的 boot 和 dtbo | 约 62 秒后自动回到 FASTBOOT |
 | alpha04，补上 system 根的 `second_stage_resources`，搭配国行 Android 12 的 boot 和 dtbo、Android 11 的 vendor 及首版 TWRP01 | 从恢复启动系统后 15 秒枚举到 Android ADB，Android USB 接口连续在线 48 分 05 秒，历次 ADB 检查均显示 unauthorized，屏幕一直黑屏。回到 FASTBOOT 后再次进入首版 TWRP，pstore 为空。锤子桌面仍未确认 |
+| alpha05，加入启动阶段诊断 | 黑屏，未进入桌面。system 根 `/cache` 为指向 `/data/cache` 的符号链接，使用独立 `/cache` 时未观测到标记 |
+| alpha06，按国行原厂恢复真实 `/cache` 目录 | 仍黑屏，未进入桌面。从 TWRP 读到 `/cache/merlin-alpha05/` 下 27 个标记 |
+
+alpha06 的 27 个标记中未见启动完成标记，Zygote、netd 和 SurfaceFlinger 存在级联重启可能，不能确定首个异常进程。完整时序、重启依赖和标记局限见 [构建说明的启动阶段诊断](BUILD.md#启动阶段诊断)。
 
 从国行 Android 12 内核留存的记录中读到 `Attempted to kill init! exitcode=0x00007f00`。先前两次运行分别在约 1.22 秒和 0.94 秒时 PID 1 退出 127，内核随后崩溃，未取得精确的失败原文。退出状态 127 无法单独说明原因。移植版和原厂 Android 11 的动态链接器离线检查均能列出 init 的依赖。
 
@@ -42,7 +46,7 @@ python3 bootcheck.py --usb usb:1-5 --goal desktop --timeout 180
 
 `python3 pstore_summary.py < console.log` 可对有权读取的内核启动记录做本地统计。它最多分析前 16 MiB，只报告固定类别的命中行数、总行数和截断标记。不要把原始日志提交到仓库。
 
-alpha05 诊断生成器只在 `/cache/merlin-alpha05/` 创建固定阶段标记，由打包后手机上的 init 写入，标记只表示该状态曾出现。`python3 -B boottrace.py` 只生成文本。
+alpha05 诊断生成器只在 `/cache/merlin-alpha05/` 创建固定阶段标记，由打包后手机上的 init 写入，标记只表示该状态曾出现。`python3 -B boottrace.py` 只生成文本。建议在独立工作副本的仓库根目录运行 `python3 -B crashtrace.py > merlin-boottrace.rc` 生成 alpha07 诊断 init 脚本，避免覆盖已有记录。脚本在测试系统启动 17 个内建 logcat 进程，覆盖 15 类系统异常和 ctrl、live 两个对照，80 秒超时，仅由 init 向 `/cache/merlin-alpha07` 写入固定为 1 的标记，不保存原始日志。alpha07 是新的实验诊断，标记含义和局限见 [构建说明的启动阶段诊断](BUILD.md#启动阶段诊断)。
 
 ## 单次启动验证
 
@@ -50,7 +54,7 @@ alpha05 诊断生成器只在 `/cache/merlin-alpha05/` 创建固定阶段标记�
 
 加上 `--start-system` 将从 TWRP **重启一次**并检查桌面。再加 `--recover` 时，若设备退回 FASTBOOT，工具会复核产品代号并尝试一次重启至 Recovery。该操作依赖 bootloader 支持。USB 完全消失、按键干预、需要手动授权等情况仍可能需要人工处理。取回日志后本轮桌面验证仍计为失败。脚本不会自动刷写分区或擦除数据。
 
-可用 `python3 -B -m unittest -q test_port test_bootcheck test_verify_cycle test_recovery_tree test_boottrace` 离线运行测试。模拟 USB 状态和恢复环境生成器的测试不需要连接手机。
+可用 `python3 -B -m unittest -q test_port test_bootcheck test_verify_cycle test_recovery_tree test_boottrace test_crashtrace` 离线运行测试。模拟 USB 状态和恢复环境生成器的测试不需要连接手机。
 
 ## 基线与范围
 
