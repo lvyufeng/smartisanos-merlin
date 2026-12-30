@@ -164,3 +164,14 @@ python3 layout.py "$WORK/dynamic_partitions_op_list" "$WORK/out-apex"
 python3 -m unittest discover -v
 ```
 以上只完成纯软件构建与静态、单元检查，不替代真机验证。AVB 与 SELinux 保持启用，原始镜像不得修改，不能保证设备可启动，硬件验收另行进行。自动验证需等用户在设备上确认调试授权，仅 ADB 未授权不足以确认桌面。
+
+## alpha11-14 工程试验说明
+
+- 本节记录国行 Redmi 10X 4G（M2003J15SC）的工程试验，alpha11-14 均在前文基线上增量修改。以下内容非发布版，不宣称桌面启动成功。
+- `compose.py` 修正 R2 `media.settings.xml` 的重复行，指向 merlin 的 `/vendor/etc/media_profiles_V1_0.xml`。
+- alpha13 只读访问温区标签，不提供 R2 专属温度传感器。
+- alpha14 仅在可写副本中，使用同一国行 R `V12.5.7.0.RJOCNXM` 只读 system 源的 `system/lib64/libsensorservice.so`、`system/bin/lmkd`、`system/etc/init/lmkd.rc` 原位替换对应文件，并保留原有 SELinux 标签、权限和属主。
+- `trial14.py` 的 `rc`、`fc`、`cil` 是工程诊断与适配片段。`cil` 另需 `signalprobe.py` 的 `cil`，两者各只添加一次。`fc` 安装到 `plat_file_contexts`，更新策略摘要并联合验证。
+- `trial14.py` 的 `rc` 仅限一次诊断，受限启动错误只写入 `/cache`，启动完成会停止详细日志服务，消息可能有多行。
+- 重复信号和 420 秒未完成是两条独立的 `reboot recovery` 请求条件。前者典型为启动后前 60 秒内捕获两条致命信号，再等待 150 秒。后者为启动后 420 秒仍未完成。计时基于服务停止，探针异常退出也可能误判。启动完成会阻止这两条规则继续请求重启。
+- 正式版需移除探针和诊断权限，保留设备适配后重新签名，验证 AVB 并回读实机分区。开源仓库仅收录代码和说明，原厂二进制和设备日志留在本地受控环境。
