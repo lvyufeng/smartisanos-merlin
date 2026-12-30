@@ -67,6 +67,67 @@ def render(kind):
     )
 
 
+_EVENTS = (
+    ("ui", "com.android.systemui"),
+    ("home", "com.smartisanos.launcher"),
+)
+_EVENT_SPECS = (
+    ("anr", "am_anr", 3),
+    ("crash", "am_crash", 3),
+    ("start", "am_proc_start", 4),
+    ("died", "am_proc_died", 3),
+)
+
+
+def _event_regex(process, field):
+    """Match process exactly at the given comma-separated event field."""
+    name = process.replace(".", "[.]")
+    return "^" + "[^,]*," * (field - 1) + name + ","
+
+
+def events(kind):
+    """Return Android init rc to append for 'rc', otherwise ''."""
+    if not isinstance(kind, str) or kind != "rc":
+        return ""
+    lines = []
+    for short, process in _EVENTS:
+        for label, tag, field in _EVENT_SPECS:
+            name = "m19_%s_%s" % (short, label)
+            regex = _event_regex(process, field)
+            lines.append(
+                'service %s /system/bin/logcat -b events -m 1 -e "%s" '
+                "-s %s:I" % (name, regex, tag)
+            )
+            lines.append("    class late_start")
+            lines.append("    user logd")
+            lines.append("    group log")
+            lines.append("    disabled")
+            lines.append("    oneshot")
+            lines.append("    timeout_period 150")
+    lines.append("")
+    lines.append("on boot")
+    for short, _process in _EVENTS:
+        for label, _tag, _field in _EVENT_SPECS:
+            lines.append("    start m19_%s_%s" % (short, label))
+    for short, _process in _EVENTS:
+        for label, _tag, _field in _EVENT_SPECS:
+            name = "m19_%s_%s" % (short, label)
+            lines.append("")
+            lines.append(
+                "# timeout_period also writes this marker; "
+                "compare timestamps when reading it."
+            )
+            lines.append("on property:init.svc.%s=stopped" % name)
+            lines.append("    write /cache/merlin-alpha19/end-%s 1" % name)
+    return "\n".join(lines) + "\n"
+
+
+def event_count(kind):
+    """Return the number of services defined by events(kind)."""
+    return sum(1 for line in events(kind).splitlines()
+               if line.startswith("service "))
+
+
 def main():
     """Write render(selection); exit 1 when the output is empty."""
     text = render(sys.argv[1] if len(sys.argv) > 1 else "")
