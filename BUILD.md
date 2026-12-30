@@ -175,3 +175,11 @@ python3 -m unittest discover -v
 - `trial14.py` 的 `rc` 仅限一次诊断，受限启动错误只写入 `/cache`，启动完成会停止详细日志服务，消息可能有多行。
 - 重复信号和 420 秒未完成是两条独立的 `reboot recovery` 请求条件。前者典型为启动后前 60 秒内捕获两条致命信号，再等待 150 秒。后者为启动后 420 秒仍未完成。计时基于服务停止，探针异常退出也可能误判。启动完成会阻止这两条规则继续请求重启。
 - 正式版需移除探针和诊断权限，保留设备适配后重新签名，验证 AVB 并回读实机分区。开源仓库仅收录代码和说明，原厂二进制和设备日志留在本地受控环境。
+
+## alpha15 与 alpha16 的启动验证
+
+alpha14 的传感器服务仍调用锤子扩展接口导致崩溃。alpha15 用 `python3 -B trial15.py plan` 核对 8 个目标。国行 V12.5.7.0.RJOCNXM 只读底包中，系统库取自 `system/lib` 和 `system/lib64`。扁平 VNDK 目标的库取自 `system/apex/com.android.vndk.current.apex` 中 `apex_payload.img` 根目录下的 `lib` 和 `lib64`。两边分别替换传感器接口 2.0 和 2.1，核对元数据与散列。实机越过传感器异常后，因特权权限缺项反复重启。
+
+alpha16 在 enforce 下按分区核对 `framework-res.apk` 声明、`priv-app` 申请、`etc/permissions` 与 `etc/sysconfig` 的原有允许及拒绝。经人工复核后在同一分区内用 `printf '%s\n' '[["com.example.app", "com.example.permission.EXAMPLE"]]' | python3 -B trial16.py deny` 从标准输入 JSON 二元列表生成仅含拒绝项的补充 XML。
+
+静态发现为 system 301 项、system_ext 8 项、product 0 项，拒绝项可能损失功能，待验收 Android 启动与锤子桌面，诊断版沿用自动回 Recovery 的条件。
