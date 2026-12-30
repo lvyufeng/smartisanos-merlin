@@ -128,6 +128,61 @@ def event_count(kind):
                if line.startswith("service "))
 
 
+_REASON_SERVICES = (
+    ("service", "executing service"),
+    ("core", "executing service com[.]android[.]systemui/"
+             "(com[.]android[.]systemui)?[.]SystemUIService"),
+    ("broadcast", "Broadcast of"),
+    ("input", "Input dispatching timed out"),
+    ("provider", "(ContentProvider|provider)"),
+    ("foreground", "Context[.]startForegroundService"),
+    ("bind", "[Tt]imeout"),
+    ("any", ".*"),
+)
+_REASON_PREFIX = "^[^,]*,[^,]*,com[.]android[.]systemui,[^,]*,"
+_REASON_DIR = "/cache/merlin-alpha20"
+
+
+def reasons(kind):
+    """Return Android init rc to append for 'rc', otherwise ''."""
+    if not isinstance(kind, str) or kind != "rc":
+        return ""
+    lines = []
+    for short, pattern in _REASON_SERVICES:
+        name = "m20_" + short
+        regex = _REASON_PREFIX + pattern
+        lines.append(
+            'service %s /system/bin/logcat -b events -m 1 -e "%s" '
+            "-s am_anr:I" % (name, regex)
+        )
+        lines.append("    class late_start")
+        lines.append("    user logd")
+        lines.append("    group log")
+        lines.append("    disabled")
+        lines.append("    oneshot")
+        lines.append("    timeout_period 150")
+    lines.append("")
+    lines.append("on boot")
+    for short, _pattern in _REASON_SERVICES:
+        lines.append("    start m20_%s" % short)
+    for short, _pattern in _REASON_SERVICES:
+        name = "m20_" + short
+        lines.append("")
+        lines.append(
+            "# timeout_period also writes this marker; "
+            "compare timestamps when reading it."
+        )
+        lines.append("on property:init.svc.%s=stopped" % name)
+        lines.append("    write %s/end-%s 1" % (_REASON_DIR, name))
+    return "\n".join(lines) + "\n"
+
+
+def reason_count(kind):
+    """Return the number of services defined by reasons(kind)."""
+    return sum(1 for line in reasons(kind).splitlines()
+               if line.startswith("service "))
+
+
 def main():
     """Write render(selection); exit 1 when the output is empty."""
     text = render(sys.argv[1] if len(sys.argv) > 1 else "")
